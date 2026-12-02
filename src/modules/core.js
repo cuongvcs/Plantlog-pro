@@ -552,36 +552,53 @@ function handleBackupFileSelect(e) {
 }
 
 // ═══════ PENDING SYNC CALCULATOR & NETWORK STATUS (IMP-07 & IMP-62) ═══════
-function getPendingSyncCount() {
-  if (typeof S === 'undefined' || !S) return 0;
+function getPendingSyncBreakdown() {
+  const b = { total: 0, tasks: 0, trips: 0, bills: 0, notes: 0, deleted: 0, media: 0 };
+  if (typeof S === 'undefined' || !S) return b;
   const lastSyncTime = S.lastSync ? new Date(S.lastSync).getTime() : 0;
-  let count = 0;
+  // If never synced yet, only count offline base64 media & tombstones/edits made in this session (avoid counting all historical data)
+  const cutoff = lastSyncTime > 0 ? lastSyncTime : (Date.now() - 5 * 60 * 1000);
 
-  const checkCol = arr => {
-    if (!Array.isArray(arr)) return;
+  const countNewer = arr => {
+    if (!Array.isArray(arr)) return 0;
+    let c = 0;
     for (let i = 0; i < arr.length; i++) {
       const it = arr[i];
       if (!it) continue;
       const t = new Date(it.updatedAt || it.createdAt || 0).getTime();
-      if (t > lastSyncTime) count++;
+      if (t > cutoff) c++;
     }
+    return c;
   };
 
-  checkCol(S.tasks);
-  checkCol(S.trips);
-  checkCol(S.bills);
-  checkCol(S.scratchpad);
-  if (Array.isArray(S._tombstones)) count += S._tombstones.length;
+  b.tasks = countNewer(S.tasks);
+  b.trips = countNewer(S.trips);
+  b.bills = countNewer(S.bills);
+  b.notes = countNewer(S.scratchpad);
 
-  // Đếm các ảnh offline dạng base64 data: URL chưa kịp đẩy lên Drive
+  // Only count deletions that occurred AFTER lastSyncTime
+  if (S.deletedIds && typeof S.deletedIds === 'object') {
+    for (const ts of Object.values(S.deletedIds)) {
+      if (Number(ts) > cutoff) b.deleted++;
+    }
+  }
+  if (Array.isArray(S._tombstones)) b.deleted += S._tombstones.length;
+
+  // Count offline base64 data: photos waiting for Drive upload
   if (Array.isArray(S.bills)) {
-    for (const b of S.bills) {
-      if (Array.isArray(b.photos)) {
-        for (const p of b.photos) if (typeof p === 'string' && p.startsWith('data:')) count++;
+    for (const bill of S.bills) {
+      if (Array.isArray(bill.photos)) {
+        for (const p of bill.photos) if (typeof p === 'string' && p.startsWith('data:')) b.media++;
       }
     }
   }
-  return count;
+
+  b.total = b.tasks + b.trips + b.bills + b.notes + b.deleted + b.media;
+  return b;
+}
+
+function getPendingSyncCount() {
+  return getPendingSyncBreakdown().total;
 }
 
 function updateNetworkStatus() {
@@ -601,7 +618,16 @@ function updateNetworkStatus() {
       syncBtn.title = `Offline · ${pending} change(s) stored locally`;
     } else if (pending > 0) {
       syncBtn.innerHTML = `🔄<span style="position:absolute;top:-3px;right:-3px;width:15px;height:15px;border-radius:50%;background:#FBBF24;color:#000;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid #005A29;">${pending}</span>`;
-      syncBtn.title = `${pending} change(s) pending · Click to sync now`;
+      const bd = typeof getPendingSyncBreakdown === 'function' ? getPendingSyncBreakdown() : null;
+      const parts = bd ? [
+        bd.tasks ? bd.tasks + ' task' : '',
+        bd.trips ? bd.trips + ' trip' : '',
+        bd.bills ? bd.bills + ' bill' : '',
+        bd.notes ? bd.notes + ' note' : '',
+        bd.deleted ? bd.deleted + ' del' : '',
+        bd.media ? bd.media + ' photo' : ''
+      ].filter(Boolean).join(', ') : '';
+      syncBtn.title = `${pending} change(s) pending${parts ? ' (' + parts + ')' : ''} · Click to sync now`;
     } else {
       syncBtn.innerHTML = '☁️';
       syncBtn.title = 'Connected · All data synced (Click to sync again)';

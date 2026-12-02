@@ -8694,36 +8694,53 @@ function handleBackupFileSelect(e) {
 }
 
 // ═══════ PENDING SYNC CALCULATOR & NETWORK STATUS (IMP-07 & IMP-62) ═══════
-function getPendingSyncCount() {
-  if (typeof S === 'undefined' || !S) return 0;
+function getPendingSyncBreakdown() {
+  const b = { total: 0, tasks: 0, trips: 0, bills: 0, notes: 0, deleted: 0, media: 0 };
+  if (typeof S === 'undefined' || !S) return b;
   const lastSyncTime = S.lastSync ? new Date(S.lastSync).getTime() : 0;
-  let count = 0;
+  // If never synced yet, only count offline base64 media & tombstones/edits made in this session (avoid counting all historical data)
+  const cutoff = lastSyncTime > 0 ? lastSyncTime : (Date.now() - 5 * 60 * 1000);
 
-  const checkCol = arr => {
-    if (!Array.isArray(arr)) return;
+  const countNewer = arr => {
+    if (!Array.isArray(arr)) return 0;
+    let c = 0;
     for (let i = 0; i < arr.length; i++) {
       const it = arr[i];
       if (!it) continue;
       const t = new Date(it.updatedAt || it.createdAt || 0).getTime();
-      if (t > lastSyncTime) count++;
+      if (t > cutoff) c++;
     }
+    return c;
   };
 
-  checkCol(S.tasks);
-  checkCol(S.trips);
-  checkCol(S.bills);
-  checkCol(S.scratchpad);
-  if (Array.isArray(S._tombstones)) count += S._tombstones.length;
+  b.tasks = countNewer(S.tasks);
+  b.trips = countNewer(S.trips);
+  b.bills = countNewer(S.bills);
+  b.notes = countNewer(S.scratchpad);
 
-  // Đếm các ảnh offline dạng base64 data: URL chưa kịp đẩy lên Drive
+  // Only count deletions that occurred AFTER lastSyncTime
+  if (S.deletedIds && typeof S.deletedIds === 'object') {
+    for (const ts of Object.values(S.deletedIds)) {
+      if (Number(ts) > cutoff) b.deleted++;
+    }
+  }
+  if (Array.isArray(S._tombstones)) b.deleted += S._tombstones.length;
+
+  // Count offline base64 data: photos waiting for Drive upload
   if (Array.isArray(S.bills)) {
-    for (const b of S.bills) {
-      if (Array.isArray(b.photos)) {
-        for (const p of b.photos) if (typeof p === 'string' && p.startsWith('data:')) count++;
+    for (const bill of S.bills) {
+      if (Array.isArray(bill.photos)) {
+        for (const p of bill.photos) if (typeof p === 'string' && p.startsWith('data:')) b.media++;
       }
     }
   }
-  return count;
+
+  b.total = b.tasks + b.trips + b.bills + b.notes + b.deleted + b.media;
+  return b;
+}
+
+function getPendingSyncCount() {
+  return getPendingSyncBreakdown().total;
 }
 
 function updateNetworkStatus() {
@@ -8743,7 +8760,16 @@ function updateNetworkStatus() {
       syncBtn.title = `Offline · ${pending} change(s) stored locally`;
     } else if (pending > 0) {
       syncBtn.innerHTML = `🔄<span style="position:absolute;top:-3px;right:-3px;width:15px;height:15px;border-radius:50%;background:#FBBF24;color:#000;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid #005A29;">${pending}</span>`;
-      syncBtn.title = `${pending} change(s) pending · Click to sync now`;
+      const bd = typeof getPendingSyncBreakdown === 'function' ? getPendingSyncBreakdown() : null;
+      const parts = bd ? [
+        bd.tasks ? bd.tasks + ' task' : '',
+        bd.trips ? bd.trips + ' trip' : '',
+        bd.bills ? bd.bills + ' bill' : '',
+        bd.notes ? bd.notes + ' note' : '',
+        bd.deleted ? bd.deleted + ' del' : '',
+        bd.media ? bd.media + ' photo' : ''
+      ].filter(Boolean).join(', ') : '';
+      syncBtn.title = `${pending} change(s) pending${parts ? ' (' + parts + ')' : ''} · Click to sync now`;
     } else {
       syncBtn.innerHTML = '☁️';
       syncBtn.title = 'Connected · All data synced (Click to sync again)';
@@ -23011,14 +23037,18 @@ async function deleteSingleQuickSnap(id) {
   }
 }
 
-async function syncToSheets() {
+async function syncToSheets(opts) {
+  const isAuto = !!(opts && opts.silent);
   syncGSInputsToState_();
   const url = getGSUrl();
-  if (!url) { updateGSStatus(); openModal('modal-gsheet'); showGSResult('⚠ Paste your Apps Script URL first', 'warn'); return; }
+  if (!url) { if (!isAuto) { updateGSStatus(); openModal('modal-gsheet'); showGSResult('⚠ Paste your Apps Script URL first', 'warn'); } return; }
 
+  const pendingBefore = (typeof getPendingSyncCount === 'function') ? getPendingSyncCount() : 0;
   const btn = document.getElementById('gs-sync-btn');
+  const homeBtn = document.getElementById('home-sync-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
-  showToast('Syncing to Google Sheets…');
+  if (homeBtn) homeBtn.classList.add('syncing');
+  if (!isAuto) showToast('Syncing to Google Sheets…');
 
   // IMP-02: Tải bù ảnh nền offline lên Google Drive trước khi gửi dữ liệu lên Sheets
   try { await flushPendingMedia(); } catch (x) { }
@@ -23275,11 +23305,13 @@ async function syncToSheets() {
   try {
     const data = await gsPost(url, { action: 'syncAll', payload });
     if (btn) { btn.disabled = false; btn.textContent = '⬆ Sync all data'; }
+    if (homeBtn) homeBtn.classList.remove('syncing');
     if (data && data.ok) {
       const res = data.result || {};
       S.lastSync = new Date().toISOString();
       (S.scratchpad || []).forEach(sc => { sc.synced = true; });
       sv(); updateGSStatus();
+      if (typeof updateNetworkStatus === 'function') updateNetworkStatus();
 
       const snapPart = res.quicksnap !== undefined ? ` · ${res.quicksnap} snaps` : '';
       const ticketPart = res.tickets !== undefined ? ` · ${res.tickets} tickets` : '';
@@ -23288,10 +23320,13 @@ async function syncToSheets() {
 
       if (res.tripClaims === undefined && res.quicksnap === undefined) {
         showGSResult(`✅ Synced! ${res.trips || 0} trips · ${res.tasks || 0} tasks · ${res.bills || 0} bills\n⚠️ Google Apps Script chưa có code TripClaims/QuickSnap. Vui lòng copy PlantLog_GoogleAppsScript.gs và Triển khai (Deploy) Bản mới trên Google Sheet.`, 'warn');
-        showToast('Synced (Cần cập nhật Apps Script cho TripClaims)');
+        showToast('Synced (Update Apps Script for TripClaims)');
       } else {
         showGSResult(`✅ Synced! ${res.trips || 0} trips · ${res.tasks || 0} tasks · ${res.bills || 0} bills${snapPart}${ticketPart}${claimPart}`, 'ok');
-        showToast(`Synced to Google Sheets ✓ (${res.tripClaims !== undefined ? res.tripClaims : (res.quicksnap || 0)} items)`);
+        const toastMsg = pendingBefore > 0
+          ? `☁️ Synced ${pendingBefore} ${pendingBefore === 1 ? 'change' : 'changes'} ✓`
+          : (isAuto ? '☁️ Synced ✓' : '☁️ All data synced ✓');
+        showToast(toastMsg);
       }
     } else {
       showGSResult('❌ Sync error: ' + ((data && data.error) || 'Unknown'), 'error');
@@ -23299,8 +23334,10 @@ async function syncToSheets() {
     }
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = '⬆ Sync all data'; }
+    if (homeBtn) homeBtn.classList.remove('syncing');
+    if (typeof updateNetworkStatus === 'function') updateNetworkStatus();
     showGSResult('❌ Network error. Check URL ends in /exec and access is Anyone.', 'error');
-    showToast('Could not reach Google Sheet');
+    if (!isAuto) showToast('Could not reach Google Sheet');
   }
 }
 
@@ -23376,6 +23413,23 @@ function mergeCollectionByTimestamp(localList, remoteList, idKey = 'id') {
   return merged;
 }
 
+function normalizeBillCategory_(rawCat, detailHint) {
+  const c = String(rawCat || '').toLowerCase().trim();
+  if (c === 'accommodation' || c === 'hotel' || c === 'lodging') return 'accommodation';
+  if (c === 'travel' || c === 'travel-transport' || c === 'travel / transport' || c === 'transport' || c === 'fuel') return 'travel';
+  if (c === 'meals' || c === 'meal' || c === 'food') return 'meals';
+  if (c === 'parts' || c === 'materials' || c === 'material' || c === 'parts/materials' || c === 'spare parts') return 'parts';
+  if (c === 'tools' || c === 'tools-equipment' || c === 'tools / equipment' || c === 'equipment' || c === 'tool') return 'tools';
+  if (c === 'other') return 'other';
+  const h = (c + ' ' + String(detailHint || '').toLowerCase());
+  if (/khách sạn|khach san|\bks\b|hotel|phòng|accommodation|lodging/.test(h)) return 'accommodation';
+  if (/taxi|grab|xăng|fuel|flight|vé máy bay|transport|travel|airport|toll/.test(h)) return 'travel';
+  if (/ăn|cơm|phở|cafe|cà phê|coffee|lunch|dinner|breakfast|meal|food|drink/.test(h)) return 'meals';
+  if (/vật tư|phụ tùng|linh kiện|material|spare part|bearing|bolt|sensor/.test(h)) return 'parts';
+  if (/dụng cụ|đồ nghề|thiết bị|tool|equipment|ppe|meter|drill/.test(h)) return 'tools';
+  return 'other';
+}
+
 async function loadFromSheets(silent) {
   syncGSInputsToState_();
   const url = getGSUrl();
@@ -23385,6 +23439,7 @@ async function loadFromSheets(silent) {
     const data = await gsGet(url, { action: 'getAll' });
     if (data.ok && data.data) {
       const d = data.data;
+      const pendingBeforeLoad = (typeof getPendingSyncCount === 'function') ? getPendingSyncCount() : 0;
 
       // ── Universal safe converters ─────────────────────────
       // Converts any value to a clean YYYY-MM-DD string or ''
@@ -23603,7 +23658,7 @@ async function loadFromSheets(silent) {
             amount: safeNum(b.Amount),
             currency: strB(b.Currency) || 'VND',
             vndAmount: safeNum(b.VndAmount || b.vndAmount),
-            category: strB(b.Category) || 'other',
+            category: normalizeBillCategory_(strB(b.Category), strB(b.Detail)),
             paymentMethod: strB(b.PaymentMethod || b.paymentMethod || b.PaymentTerm || b.paymentTerm) || '1-Cash',
             notes: strB(b.Notes),
             photos: photos,
@@ -23753,7 +23808,11 @@ async function loadFromSheets(silent) {
         }
       }
 
+      if (pendingBeforeLoad === 0) {
+        S.lastSync = new Date().toISOString();
+      }
       sv();
+      if (typeof updateNetworkStatus === 'function') updateNetworkStatus();
       try { if (typeof autoStartTodayItems === 'function') autoStartTodayItems(); } catch (e) { }
       renderDash(); renderTripList(); renderTasks(); renderCalendar();
       if (typeof renderTripSavedReports === 'function') renderTripSavedReports();
@@ -23788,7 +23847,7 @@ function svAndSync(source) {
     // Show subtle indicator
     const el = document.getElementById('gsheet-status');
     if (el) el.textContent = 'Syncing…';
-    syncToSheets().then(() => { }).catch(() => { });
+    syncToSheets({ silent: true, source }).then(() => { }).catch(() => { });
   }, delay);
 }
 
