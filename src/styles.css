@@ -3761,7 +3761,6 @@ button {
 }
 
 .home-sync-btn.syncing {
-  animation: spinSlow 1s linear infinite;
   opacity: 0.85;
 }
 

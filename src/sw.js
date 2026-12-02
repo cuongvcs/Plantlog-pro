@@ -1,5 +1,5 @@
-// PlantLog Pro Service Worker v181
-const CACHE = 'plantlog-pro-v181';
+// PlantLog Pro Service Worker v182
+const CACHE = 'plantlog-pro-v182';
 
 const ASSETS = [
   './',

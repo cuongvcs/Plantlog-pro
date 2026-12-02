@@ -349,7 +349,7 @@ if (typeof window !== 'undefined') {
 // ═══════ APPLICATION NAMESPACE (SENIOR ARCHITECTURE) ═══════
 if (typeof window !== 'undefined') {
   window.PlantLog = window.PlantLog || {};
-  window.PlantLog.version = 'v4.20';
+  window.PlantLog.version = 'v4.23';
   window.PlantLog.getState = () => S;
   window.PlantLog.haptic = triggerHaptic;
   window.PlantLog.safeJsonParse = safeJsonParse;
@@ -1832,7 +1832,7 @@ function applyVoiceResultToInput() {
 }
 
 // ── App Version, PDF Text Normalizer & Settings About (IMP-34, IMP-53) ──
-const APP_VERSION = 'v4.20';
+const APP_VERSION = 'v4.23';
 
 function pdfSafeText(v) {
   if (v === null || v === undefined) return '';

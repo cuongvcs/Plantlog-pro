@@ -3784,7 +3784,6 @@ button {
 }
 
 .home-sync-btn.syncing {
-  animation: spinSlow 1s linear infinite;
   opacity: 0.85;
 }
 
@@ -6311,7 +6310,7 @@ body.theme-solar #solar-mode-btn {
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span style="font-size:14px;font-weight:800;color:var(--n900);">VCS PlantLog Pro</span>
-            <span class="about-badge" id="about-app-version">v4.20</span>
+            <span class="about-badge" id="about-app-version">v4.23</span>
           </div>
           <div style="font-size:11px;color:var(--n500);margin-top:1px;">Field Visit &amp; Service Operations PWA</div>
           <div class="about-badges">
@@ -8050,14 +8049,14 @@ body.theme-solar #solar-mode-btn {
       <img src="./icon-192.png" alt="PlantLog" style="width:36px;height:36px;border-radius:9px;border:1px solid var(--n200);" onerror="this.style.display='none'">
       <div>
         <div class="mt" style="margin-bottom:0;">VCS PlantLog Pro</div>
-        <div style="font-size:11px;color:var(--n500);">Release <strong id="about-modal-version">v4.20</strong> · PWA Field Platform</div>
+        <div style="font-size:11px;color:var(--n500);">Release <strong id="about-modal-version">v4.23</strong> · PWA Field Platform</div>
       </div>
     </div>
     <button type="button" class="btn btn-sm btn-o" onclick="closeModal('modal-about-app')" style="font-size:12px;padding:3px 8px;">✕</button>
   </div>
 
   <div style="background:var(--n50);border:1px solid var(--n200);border-radius:var(--rs);padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.55;color:var(--n700);">
-    <div style="font-weight:700;color:var(--n900);margin-bottom:4px;">🆕 Highlights in v4.20 (Field Collaboration, Smart Upsert &amp; Performance Engine)</div>
+    <div style="font-weight:700;color:var(--n900);margin-bottom:4px;">🆕 Highlights in v4.23 (Telegram 6 Bill Categories, Smart Sync &amp; Field Triad)</div>
     <ul style="margin:0;padding-left:16px;display:flex;flex-direction:column;gap:3px;">
       <li><strong>Field Task Assignment &amp; 2-Way Collaboration (IMP-61):</strong> Giao việc qua email, tương tác 2 chiều với Web Action Form trực tuyến, tự động cảnh báo khi đang thực hiện và nghiệm thu 1 chạm.</li>
       <li><strong>Google Sheets Row-Level Delta Upsert:</strong> Đồng bộ thông minh theo dòng, loại bỏ hoàn toàn xóa trắng bảng (Zero Blank Window), bảo lưu an toàn dữ liệu từ Web Action Form.</li>
@@ -8491,7 +8490,7 @@ if (typeof window !== 'undefined') {
 // ═══════ APPLICATION NAMESPACE (SENIOR ARCHITECTURE) ═══════
 if (typeof window !== 'undefined') {
   window.PlantLog = window.PlantLog || {};
-  window.PlantLog.version = 'v4.20';
+  window.PlantLog.version = 'v4.23';
   window.PlantLog.getState = () => S;
   window.PlantLog.haptic = triggerHaptic;
   window.PlantLog.safeJsonParse = safeJsonParse;
@@ -9974,7 +9973,7 @@ function applyVoiceResultToInput() {
 }
 
 // ── App Version, PDF Text Normalizer & Settings About (IMP-34, IMP-53) ──
-const APP_VERSION = 'v4.20';
+const APP_VERSION = 'v4.23';
 
 function pdfSafeText(v) {
   if (v === null || v === undefined) return '';
